@@ -65,4 +65,4 @@ https://github.com/user-attachments/assets/5f235188-9083-40dd-9d05-1a8fe4680780
 Las ideas y mejoras son bienvenidas. Si querés agregar soporte para más canales MIDI, control changes (CC) o mejorar la interfaz, sentite libre de hacer un Fork y enviar un Pull Request.
 
 ---
-Hecho con 🎶 y ☕ por [Tu Nombre/Usuario de GitHub].
+Hecho con 🎶 y ☕ por Sensitve Lab

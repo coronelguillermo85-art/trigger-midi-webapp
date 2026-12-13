@@ -50,7 +50,10 @@ Nació de la necesidad de crear un controlador MIDI casero (DIY) para un teclado
 
 
 
-https://github.com/user-attachments/assets/ef8033d5-5ac0-4567-810f-a5a4eb9d3f1e
+
+https://github.com/user-attachments/assets/5f235188-9083-40dd-9d05-1a8fe4680780
+
+
 
 
 

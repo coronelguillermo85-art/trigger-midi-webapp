@@ -43,6 +43,11 @@ Nació de la necesidad de crear un controlador MIDI casero (DIY) para un teclado
 * **No se mueve la barra verde:** Subí la ganancia en la app o el volumen de entrada de tu micrófono en el sistema operativo. Un piezo crudo genera muy poca señal; a veces se necesita un preamp.
 * **No suena nada en el DAW:** Asegurate de que el puerto MIDI seleccionado en la web app sea el mismo que esté escuchando la pista de tu DAW.
 * **Modo Repetir muy lento/rápido:** Podés ajustar la velocidad modificando la constante `RETRIGGER_INTERVAL_MS` en el código JS.
+* 
+
+Uploading WhatsApp Video 2026-12-13 at 3.11.41 PM.mp4…
+
+
 
 ## 🤝 Contribuciones
 

@@ -1,4 +1,6 @@
 
+https://github.com/user-attachments/assets/df2e0f1f-e72b-4f2f-b58f-5bcaeea4d392
+
 # Triiger MIDI 🎛️⚡
 
 **Triiger MIDI** es una aplicación web (Single Page Application) que transforma un micrófono de contacto (piezo) o cualquier entrada de audio en un **trigger MIDI súper expresivo y sin latencia**. 
@@ -45,7 +47,14 @@ Nació de la necesidad de crear un controlador MIDI casero (DIY) para un teclado
 * **Modo Repetir muy lento/rápido:** Podés ajustar la velocidad modificando la constante `RETRIGGER_INTERVAL_MS` en el código JS.
 * 
 
-Uploading WhatsApp Video 2026-12-13 at 3.11.41 PM.mp4…
+
+
+
+
+https://github.com/user-attachments/assets/ef8033d5-5ac0-4567-810f-a5a4eb9d3f1e
+
+
+
 
 
 

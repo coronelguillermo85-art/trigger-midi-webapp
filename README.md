@@ -1,5 +1,4 @@
 
-https://github.com/user-attachments/assets/df2e0f1f-e72b-4f2f-b58f-5bcaeea4d392
 
 # Triiger MIDI 🎛️⚡
 

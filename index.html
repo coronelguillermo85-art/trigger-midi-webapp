@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Piezo Contact Instrument MIDI</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; background: #f9f9f9; }
+    .card { background: white; padding: 1.5rem; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+    label { display: block; margin-top: 1rem; font-weight: 600; color: #333; }
+    select, input, button { margin-top: 0.3rem; padding: 0.6rem; font-size: 1rem; border: 1px solid #ccc; border-radius: 6px; width: 100%; box-sizing: border-box; }
+    button { cursor: pointer; background: #e3f2fd; border: 1px solid #90caf9; font-weight: bold; }
+    button:hover { background: #bbdefb; }
+    #status { margin-top: 1rem; padding: 1rem; border-radius: 8px; background: #eee; transition: background 0.2s; text-align: center; font-weight: bold; }
+    
+    #levelWrap { position: relative; height: 30px; background: #ddd; border-radius: 15px; overflow: hidden; margin-top: 1rem; }
+    #level-bar { height: 100%; width: 0%; background: #4caf50; transition: width 0.03s; }
+    #thresholdMarker { position: absolute; top: 0; bottom: 0; width: 4px; background: #e53935; left: 50%; z-index: 2; }
+    
+    .ok { background: #d4edda; color: #155724; }
+    .err { background: #f8d7da; color: #721c24; }
+    .trigger-flash { background: #ffeb3b !important; color: #000; font-weight: bold; box-shadow: 0 0 15px #ffeb3b; }
+    
+    .row { display: flex; gap: 1rem; align-items: center; }
+    .row > div { flex: 1; }
+    #midiIndicator { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: #ccc; margin-left: 10px; transition: background 0.1s; vertical-align: middle;}
+    .midi-active { background: #00c853 !important; box-shadow: 0 0 10px #00c853; }
+    .small { font-size: 0.85rem; color: #666; margin-top: 0.3rem; display: block; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 style="margin-top:0;">Piezo Contact Instrument</h1>
+    <p style="color:#555;">Toca o frota el piezo. Actúa como un instrumento real, sin bloqueos.</p>
+
+    <label for="midiOut">Salida MIDI: <span id="midiIndicator" title="Indicador de envío MIDI"></span></label>
+    <select id="midiOut"><option value="">— Selecciona una salida —</option></select>
+    
+    <div class="row" style="margin-top: 1rem;">
+      <div>
+        <label for="note">Nota MIDI:</label>
+        <input id="note" type="number" min="0" max="127" value="60" />
+      </div>
+      <div>
+        <label for="triggerMode">Modo de Juego:</label>
+        <select id="triggerMode">
+          <option value="sustain">SOSTENER (Suena mientras tocas)</option>
+          <option value="retrigger">REPETIR (Dispara rápido)</option>
+        </select>
+      </div>
+    </div>
+
+    <label for="gain">Ganancia de entrada (×): <span id="gainVal">20.0</span></label>
+    <input id="gain" type="range" min="1" max="50" step="1" value="20" />
+
+    <label for="threshold">Umbral de contacto: <span id="thresholdVal">0.0020</span></label>
+    <div class="row">
+      <input id="threshold" type="range" min="0.0001" max="0.1" step="0.0001" value="0.002" />
+      <button id="calibBtn" type="button" style="width: 120px;">Calibrar</button>
+    </div>
+
+    <div id="levelWrap">
+      <div id="level-bar"></div>
+      <div id="thresholdMarker" title="Umbral"></div>
+    </div>
+    <span class="small">Barra verde: fuerza del contacto. Rayita roja: umbral.</span>
+
+    <div id="status" style="margin-top: 1rem;">Iniciando…</div>
+
+    <button id="startBtn" style="background: #4caf50; color: white; border: none; margin-top: 1rem;">▶ Activar Micrófono y MIDI</button>
+    <button id="testMidiBtn" type="button" style="margin-top: 0.5rem; background: #eee; color: #333; border: 1px solid #ccc;">Probar salida MIDI</button>
+  </div>
+
+  <script>
+    const midiOutSelect = document.getElementById('midiOut');
+    const noteInput = document.getElementById('note');
+    const triggerModeSelect = document.getElementById('triggerMode');
+    const thresholdInput = document.getElementById('threshold');
+    const thresholdVal = document.getElementById('thresholdVal');
+    const gainInput = document.getElementById('gain');
+    const gainVal = document.getElementById('gainVal');
+    const statusDiv = document.getElementById('status');
+    const levelBar = document.getElementById('level-bar');
+    const startBtn = document.getElementById('startBtn');
+    const calibBtn = document.getElementById('calibBtn');
+    const testMidiBtn = document.getElementById('testMidiBtn');
+    const midiIndicator = document.getElementById('midiIndicator');
+
+    let audioContext = null;
+    let analyser = null;
+    let gainNode = null;
+    let midiAccess = null;
+    let selectedOutput = null;
+
+    // Variables para la lógica de instrumento
+    let isPlaying = false;
+    let lastTimeAboveThreshold = 0;
+    let lastRetriggerTime = 0;
+    
+    // Constantes de comportamiento
+    const GRACE_PERIOD_MS = 150; // Cuánto tarda en apagar la nota al dejar de tocar
+    const RETRIGGER_INTERVAL_MS = 120; // Velocidad del modo "Repetir" (aprox 8 notas por segundo)
+    const NOTE_OFF_DELAY = 50; // Duración del pulso en modo repetir
+
+    let calibrating = false;
+    let calibPeak = 0;
+    let calibEndsAt = 0;
+
+    thresholdInput.addEventListener('input', () => {
+      thresholdVal.textContent = parseFloat(thresholdInput.value).toFixed(4);
+    });
+    gainInput.addEventListener('input', () => {
+      const g = parseFloat(gainInput.value);
+      gainVal.textContent = g.toFixed(1);
+      if (gainNode) gainNode.gain.value = g;
+    });
+
+    calibBtn.addEventListener('click', () => {
+      if (!analyser) { setStatus('Primero activa el micrófono.', 'err'); return; }
+      calibrating = true;
+      calibPeak = 0;
+      calibEndsAt = performance.now() + 1500; 
+      setStatus('Calibrando... Haz el roce MÁS SUAVE que quieras detectar (1.5s).', '');
+    });
+
+    // --- MIDI ---
+    async function initMIDI() {
+      if (!navigator.requestMIDIAccess) throw new Error('Web MIDI no disponible. Usa Chrome o Edge.');
+      midiAccess = await navigator.requestMIDIAccess();
+      refreshMIDIOutputs();
+      midiAccess.onstatechange = refreshMIDIOutputs;
+    }
+    function refreshMIDIOutputs() {
+      const current = midiOutSelect.value;
+      midiOutSelect.innerHTML = '<option value="">— Selecciona una salida —</option>';
+      midiAccess.outputs.forEach((o) => {
+        const opt = document.createElement('option');
+        opt.value = o.id;
+        opt.textContent = `${o.name}`;
+        midiOutSelect.appendChild(opt);
+      });
+      if (current) midiOutSelect.value = current;
+      updateSelectedOutput();
+    }
+    function updateSelectedOutput() {
+      const id = midiOutSelect.value;
+      selectedOutput = id ? midiAccess.outputs.get(id) : null;
+    }
+    midiOutSelect.addEventListener('change', updateSelectedOutput);
+
+    testMidiBtn.addEventListener('click', () => {
+      updateSelectedOutput();
+      if (!selectedOutput) { setStatus('Selecciona una salida MIDI.', 'err'); return; }
+      const note = parseInt(noteInput.value, 10);
+      selectedOutput.send([0x90, note, 100]);
+      setTimeout(() => selectedOutput.send([0x80, note, 0]), 200);
+      setStatus('Test MIDI enviado.', 'ok');
+    });
+
+    // --- Audio ---
+    async function initAudio() {
+      audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioContext.state === 'suspended') await audioContext.resume();
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      });
+
+      const source = audioContext.createMediaStreamSource(stream);
+
+      const highpass = audioContext.createBiquadFilter();
+      highpass.type = 'highpass';
+      highpass.frequency.value = 80;
+
+      gainNode = audioContext.createGain();
+      gainNode.gain.value = parseFloat(gainInput.value);
+
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = 512; 
+      analyser.smoothingTimeConstant = 0.1;
+
+      source.connect(highpass);
+      highpass.connect(gainNode);
+      gainNode.connect(analyser);
+
+      startDetectionLoop();
+    }
+
+    // --- Detección ---
+    function startDetectionLoop() {
+      const dataArray = new Uint8Array(analyser.fftSize);
+      
+      function loop() {
+        analyser.getByteTimeDomainData(dataArray);
+
+        let maxAmplitude = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          const v = Math.abs(dataArray[i] - 128) / 128;
+          if (v > maxAmplitude) maxAmplitude = v;
+        }
+
+        const threshold = parseFloat(thresholdInput.value);
+        const now = performance.now();
+        
+        // UI
+        levelBar.style.width = Math.min(100, (maxAmplitude / threshold) * 50) + '%';
+
+        // Calibración
+        if (calibrating) {
+          if (maxAmplitude > calibPeak) calibPeak = maxAmplitude;
+          if (now >= calibEndsAt) {
+            calibrating = false;
+            let newThr = calibPeak * 0.4; // Umbral al 40% del roce suave
+            newThr = Math.max(0.0001, Math.min(0.1, newThr)); 
+            thresholdInput.value = newThr;
+            thresholdVal.textContent = newThr.toFixed(4);
+            setStatus(`Umbral calibrado a ${newThr.toFixed(4)}`, 'ok');
+          }
+        }
+
+        // --- LÓGICA MUSICAL ---
+        const mode = triggerModeSelect.value;
+        const note = parseInt(noteInput.value, 10);
+        
+        // Calcular Velocity dinámica basada en la fuerza del golpe (1 a 127)
+        const dynamicVelocity = Math.max(1, Math.min(127, Math.floor((maxAmplitude / threshold) * 60) + 40));
+
+        if (maxAmplitude >= threshold) {
+          lastTimeAboveThreshold = now;
+
+          if (mode === 'sustain') {
+            // MODO SOSTENER
+            if (!isPlaying) {
+              sendNoteOn(note, dynamicVelocity);
+              isPlaying = true;
+              statusDiv.className = 'trigger-flash';
+              statusDiv.textContent = `¡Sosteniendo Nota ${note}!`;
+            }
+          } 
+          else if (mode === 'retrigger') {
+            // MODO REPETIR (Tremolo)
+            if (now - lastRetriggerTime > RETRIGGER_INTERVAL_MS) {
+              sendNoteOn(note, dynamicVelocity);
+              setTimeout(() => sendNoteOff(note), NOTE_OFF_DELAY);
+              lastRetriggerTime = now;
+              statusDiv.className = 'trigger-flash';
+              statusDiv.textContent = `¡Repitiendo Nota ${note}!`;
+            }
+          }
+        } else {
+          // Si bajó del umbral
+          if (now - lastTimeAboveThreshold > GRACE_PERIOD_MS) {
+            if (mode === 'sustain' && isPlaying) {
+              sendNoteOff(note);
+              isPlaying = false;
+              setStatus('Nota apagada.', '');
+            } else if (mode === 'retrigger' && lastTimeAboveThreshold !== 0) {
+              if (now - lastRetriggerTime > RETRIGGER_INTERVAL_MS) {
+                 // Limpiamos la UI
+                 setStatus('Listo para tocar.', '');
+              }
+            }
+          }
+        }
+
+        requestAnimationFrame(loop);
+      }
+      loop();
+    }
+
+    function sendNoteOn(note, velocity) {
+      if (!selectedOutput) return;
+      selectedOutput.send([0x90, note, velocity]);
+      midiIndicator.classList.add('midi-active');
+      setTimeout(() => midiIndicator.classList.remove('midi-active'), 100);
+    }
+
+    function sendNoteOff(note) {
+      if (!selectedOutput) return;
+      selectedOutput.send([0x80, note, 0]);
+    }
+
+    function setStatus(msg, cls = '') {
+      statusDiv.textContent = msg;
+      statusDiv.className = cls;
+    }
+
+    startBtn.addEventListener('click', async () => {
+      startBtn.disabled = true;
+      startBtn.textContent = 'Cargando...';
+      try {
+        await initMIDI();
+        await initAudio();
+        setStatus('Listo. Toca el piezo.', 'ok');
+        startBtn.textContent = 'Micrófono Activo';
+        startBtn.style.background = '#4caf50';
+      } catch (err) {
+        setStatus('Error: ' + err.message, 'err');
+        startBtn.disabled = false;
+        startBtn.textContent = '▶ Reintentar activación';
+      }
+    });
+  </script>
+</body>
+</html>
